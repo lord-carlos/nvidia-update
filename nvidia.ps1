@@ -3,7 +3,6 @@
 # There are options below for customizing the install
 # The defaults should suffice for most users
 
-
 # Installer options
 param (
     [switch]$clean = $false, # Will delete old drivers and install the new ones
@@ -19,7 +18,8 @@ $scheduleTime = "12pm"  # The time the scheduled task should run (Default = 12pm
 # Checking if 7zip or WinRAR are installed
 # Check 7zip install path on registry
 $7zipinstalled = $false 
-if ((Test-path HKLM:\SOFTWARE\7-Zip\) -eq $true) {
+$winrarpath = $false
+if (Test-path HKLM:\SOFTWARE\7-Zip\) {
     $7zpath = Get-ItemProperty -path  HKLM:\SOFTWARE\7-Zip\ -Name Path
     $7zpath = $7zpath.Path
     $7zpathexe = $7zpath + "7z.exe"
@@ -29,37 +29,42 @@ if ((Test-path HKLM:\SOFTWARE\7-Zip\) -eq $true) {
     }    
 }
 elseif ($7zipinstalled -eq $false) {
-    if ((Test-path HKLM:\SOFTWARE\WinRAR) -eq $true) {
+    if (Test-path HKLM:\SOFTWARE\WinRAR\) {
         $winrarpath = Get-ItemProperty -Path HKLM:\SOFTWARE\WinRAR -Name exe64 
         $winrarpath = $winrarpath.exe64
-        if ((Test-Path $winrarpath) -eq $true) {
+        if (Test-Path $winrarpath) {
             $archiverProgram = $winrarpath
+        } else {
+            # Intentionally Left Blank
         }
-    }
-}
-else {
-    Write-Host "Sorry, but it looks like you don't have a supported archiver."
-    Write-Host ""
-    while ($choice -notmatch "[y|n]") {
-        $choice = read-host "Would you like to install 7-Zip now? (Y/N)"
-    }
-    if ($choice -eq "y") {
-        # Download and silently install 7-zip if the user presses y
-        $7zip = "https://www.7-zip.org/a/7z1900-x64.exe"
-        $output = "$PSScriptRoot\7Zip.exe"
-        (New-Object System.Net.WebClient).DownloadFile($7zip, $output)
+    }else {
        
-        Start-Process "7Zip.exe" -Wait -ArgumentList "/S"
+        Write-Host "Sorry, but it looks like you don't have a supported archiver."
+        Write-Host ""
+
+        $choice = read-host "Would you like to install 7-Zip now? (Y/N)"
+        while ($choice -notmatch "[y|n]") {
+            $choice 
+        }
+        if ($choice -eq "y") {
+        # Download and silently install 7-zip if the user presses y
+        $7zipdownload = 'https://www.7-zip.org/a/7z1900-x64.exe'
+        $output = 'C:\Windows\Temp\7Zip.exe'
+        $psWebClient=(New-Object System.Net.WebClient)
+        $psWebClient.DownloadFile($7zipdownload, $output)
+       
+        Start-Process "C:\Windows\Temp\7Zip.exe" -Wait -ArgumentList "/S"
         # Delete the installer once it completes
-        Remove-Item "$PSScriptRoot\7Zip.exe"
-    }
-    else {
+        Remove-Item "C:\Windows\Temp\7Zip.exe"
+ 
+    } else {
         Write-Host "Press any key to exit..."
         $host.UI.RawUI.ReadKey("NoEcho,IncludeKeyDown")
         exit
+        }
+       
     }
 }
-   
 
 
 # Checking currently installed driver version
@@ -99,7 +104,8 @@ Write-Output "Latest version `t`t$version"
 
 # Comparing installed driver version to latest driver version from Nvidia
 if (!$clean -and ($version -eq $ins_version)) {
-    Write-Host "The installed version is the same as the latest version."
+    
+    Write-Host "`nThe installed version is the same as the latest version." -ForegroundColor Green
     Write-Host "Press any key to exit..."
     $host.UI.RawUI.ReadKey("NoEcho,IncludeKeyDown")
     exit
@@ -137,20 +143,23 @@ $rp_url = "https://international.download.nvidia.com/Windows/$version/$version-d
 # Downloading the installer
 $dlFile = "$nvidiaTempFolder\$version.exe"
 Write-Host "Downloading the latest version to $dlFile"
-Start-BitsTransfer -Source $url -Destination $dlFile
+#Start-BitsTransfer -Source $url -Destination $dlFile
+Set-Variable ProgressPreference SilentlyContinue ; Invoke-WebRequest $url -outfile $dlFile
 
 if ($?) {
     Write-Host "Proceed..."
 }
 else {
     Write-Host "Download failed, trying alternative RP package now..."
-    Start-BitsTransfer -Source $rp_url -Destination $dlFile
+    #Start-BitsTransfer -Source $rp_url -Destination $dlFile
+    Set-Variable ProgressPreference SilentlyContinue ; Invoke-WebRequest $rp_url -outfile $dlfile $ProgressPreference
+
 }
 
 # Extracting setup files
 $extractFolder = "$nvidiaTempFolder\$version"
 $filesToExtract = "Display.Driver HDAudio NVI2 PhysX EULA.txt ListDevices.txt setup.cfg setup.exe"
-Write-Host "Download finished, extracting the files now..."
+Write-Host "Download finished, extracting the files now..." -ForegroundColor Blue
 
 if ($7zipinstalled) {
     Start-Process -FilePath $archiverProgram -NoNewWindow -ArgumentList "x -bso0 -bsp1 -bse1 -aoa $dlFile $filesToExtract -o""$extractFolder""" -wait
@@ -159,7 +168,7 @@ elseif ($archiverProgram -eq $winrarpath) {
     Start-Process -FilePath $archiverProgram -NoNewWindow -ArgumentList 'x $dlFile $extractFolder -IBCK $filesToExtract' -wait
 }
 else {
-    Write-Host "Something went wrong. No archive program detected. This should not happen."
+    Write-Host "Something went wrong. No archive program detected. This should not happen." -ForegroundColor Red
     Write-Host "Press any key to exit..."
     $host.UI.RawUI.ReadKey("NoEcho,IncludeKeyDown")
     exit
